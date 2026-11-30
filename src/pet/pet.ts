@@ -3,20 +3,27 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { LogicalSize, PhysicalPosition, availableMonitors, getCurrentWindow } from "@tauri-apps/api/window";
 import { enable as enableAutostart, isEnabled as isAutostartEnabled } from "@tauri-apps/plugin-autostart";
 import petImage from "../assets/pet-idle.png";
-import eyeAnimation from "../assets/animations/material/eye.webp";
-import drinkAnimation from "../assets/animations/material/drink.webp";
-import lunchAnimation from "../assets/animations/lunch.webp";
-import checkinAnimation from "../assets/animations/daka.webp";
-import customAnimation from "../assets/animations/custom.webp";
+import eyeAnimation from "../assets/animations/runtime/eye.webp";
+import drinkAnimation from "../assets/animations/runtime/drink.webp";
+import lunchAnimation from "../assets/animations/runtime/lunch.webp";
+import checkinAnimation from "../assets/animations/runtime/daka.webp";
+import customAnimation from "../assets/animations/runtime/custom.webp";
+import sleepAnimation from "../assets/idle/sleep.webp";
+import sunglassesAnimation from "../assets/idle/sunglasses.webp";
+import musicAnimation from "../assets/idle/music.webp";
 import { collectDue, loadSettings, saveSettings, updateFocus } from "../reminders/schedule";
 import type { ReminderEvent, ReminderKind } from "../reminders/schedule";
 import { reminderDurationMs } from "../reminders/durations";
-import { closestEdge, peekX, revealX } from "./edge";
+import { closestEdge, peekX, pushedEdge, revealX } from "./edge";
 import type { EdgeSide, Rect } from "./edge";
 import { MAX_VISIBLE_REMINDERS, positionBubbleNearPet, positionMenuNearPet, resizeBubbleForReminders } from "../shared/windows";
 
 const ACTIVE_KEY = "shenshi-pet-active-reminder";
 const AUTOSTART_ONCE_KEY = "shenshi-pet-autostart-initialized-v1";
+const EDGE_IDLE_MS = 15 * 60_000;
+const ACTION_IDLE_MS = 5 * 60_000;
+const ACTION_REPEAT_MS = 2 * 60_000;
+const ACTION_LENGTH_MS = 7_000;
 const animations: Record<ReminderKind, string> = {
   eye: eyeAnimation,
   drink: drinkAnimation,
@@ -24,6 +31,7 @@ const animations: Record<ReminderKind, string> = {
   checkin: checkinAnimation,
   custom: customAnimation,
 };
+const idleAnimations = [sleepAnimation, sunglassesAnimation, musicAnimation];
 
 export function startPet(root: HTMLElement): void {
   const pet = getCurrentWindow();
@@ -32,7 +40,9 @@ export function startPet(root: HTMLElement): void {
   const pending: ReminderEvent[] = [];
   const closeTimers = new Map<string, ReturnType<typeof setTimeout>>();
   let bubbleSync: Promise<void> = Promise.resolve();
-  let playingKind: ReminderKind | null = null;
+  let displayedAsset = petImage;
+  let idleAction: string | null = null;
+  let lastIdleAction = -1;
   let lastMenuCloseAt = 0;
   let pointerStart: { x: number; y: number } | null = null;
   let dragged = false;
@@ -42,6 +52,11 @@ export function startPet(root: HTMLElement): void {
   let peekScreen: Rect | null = null;
   let motionToken = 0;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  let actionTimer: ReturnType<typeof setTimeout> | null = null;
+  let actionEndTimer: ReturnType<typeof setTimeout> | null = null;
+  let edgeDropTimer: ReturnType<typeof setTimeout> | null = null;
+  let manualDragging = false;
+  const preloadImages: HTMLImageElement[] = [];
 
   root.innerHTML = `
     <main class="pet-stage">
@@ -60,10 +75,36 @@ export function startPet(root: HTMLElement): void {
     root.classList.toggle("is-focused", settings.focusMode);
     root.classList.toggle("is-reminding", visible.length > 0);
     root.classList.toggle("is-peeking", isPeeking);
+    root.classList.toggle("is-idle-action", !!idleAction && !visible.length);
+    root.dataset.peekSide = peekSide;
+  }
+
+  function clearIdleAction(): void {
+    if (actionTimer) clearTimeout(actionTimer);
+    if (actionEndTimer) clearTimeout(actionEndTimer);
+    actionTimer = null;
+    actionEndTimer = null;
+    idleAction = null;
+    updateCharacter();
+  }
+
+  function showIdleAction(): void {
+    if (visible.length || isPeeking || manualDragging) return;
+    let index = Math.floor(Math.random() * idleAnimations.length);
+    if (index === lastIdleAction) index = (index + 1) % idleAnimations.length;
+    lastIdleAction = index;
+    idleAction = idleAnimations[index];
+    updateCharacter();
+    actionEndTimer = setTimeout(() => {
+      idleAction = null;
+      updateCharacter();
+      actionTimer = setTimeout(showIdleAction, ACTION_REPEAT_MS);
+    }, ACTION_LENGTH_MS);
   }
 
   function schedulePeek(): void {
     if (idleTimer) clearTimeout(idleTimer);
+    clearIdleAction();
     if (visible.length) return;
     idleTimer = setTimeout(() => { void enterPeek().catch((error) => {
       console.warn("Could not enter edge standby", error);
@@ -71,11 +112,12 @@ export function startPet(root: HTMLElement): void {
       autoMoving = false;
       root.classList.remove("is-walking");
       render();
-    }); }, 120_000);
+    }); }, EDGE_IDLE_MS);
+    if (!isPeeking) actionTimer = setTimeout(showIdleAction, ACTION_IDLE_MS);
   }
 
-  async function enterPeek(): Promise<void> {
-    if (isPeeking || visible.length || dragged) return;
+  async function enterPeek(requestedSide?: EdgeSide): Promise<void> {
+    if (isPeeking || visible.length || dragged || manualDragging) return;
     if (!await pet.isVisible()) return;
     const menu = await WebviewWindow.getByLabel("menu");
     if (menu && await menu.isVisible()) { schedulePeek(); return; }
@@ -88,20 +130,41 @@ export function startPet(root: HTMLElement): void {
     const petRect = { x: position.x, y: position.y, width: size.width, height: size.height };
     const screenRect = { x: screen.position.x, y: screen.position.y, width: screen.size.width, height: screen.size.height };
     peekScreen = screenRect;
-    peekSide = closestEdge(petRect, screenRect);
+    peekSide = requestedSide ?? closestEdge(petRect, screenRect);
     const targetX = peekX(petRect, screenRect, peekSide);
     const token = ++motionToken;
+    clearIdleAction();
     isPeeking = true;
     autoMoving = true;
-    root.classList.add("is-walking");
+    if (!requestedSide) root.classList.add("is-walking");
     render();
-    for (let step = 1; step <= 12 && token === motionToken; step += 1) {
-      const x = Math.round(position.x + (targetX - position.x) * step / 12);
-      await pet.setPosition(new PhysicalPosition(x, position.y));
-      await new Promise((resolve) => setTimeout(resolve, 45));
+    if (requestedSide) {
+      await pet.setPosition(new PhysicalPosition(targetX, position.y));
+    } else {
+      for (let step = 1; step <= 12 && token === motionToken; step += 1) {
+        const x = Math.round(position.x + (targetX - position.x) * step / 12);
+        await pet.setPosition(new PhysicalPosition(x, position.y));
+        await new Promise((resolve) => setTimeout(resolve, 45));
+      }
     }
     root.classList.remove("is-walking");
     if (token === motionToken) setTimeout(() => { if (token === motionToken) autoMoving = false; }, 200);
+  }
+
+  async function maybePeekAfterDrag(): Promise<void> {
+    manualDragging = false;
+    if (isPeeking || visible.length) return;
+    const [position, size, monitors] = await Promise.all([pet.outerPosition(), pet.outerSize(), availableMonitors()]);
+    const screen = monitors.find(({ position: origin, size: bounds }) =>
+      position.x + size.width / 2 >= origin.x && position.x + size.width / 2 < origin.x + bounds.width &&
+      position.y + size.height / 2 >= origin.y && position.y + size.height / 2 < origin.y + bounds.height
+    ) ?? monitors[0];
+    if (!screen) return;
+    const side = pushedEdge(
+      { x: position.x, y: position.y, width: size.width, height: size.height },
+      { x: screen.position.x, y: screen.position.y, width: screen.size.width, height: screen.size.height },
+    );
+    if (side) await enterPeek(side);
   }
 
   async function revealFromEdge(): Promise<void> {
@@ -128,10 +191,11 @@ export function startPet(root: HTMLElement): void {
 
   function updateCharacter(): void {
     const kind = visible[visible.length - 1]?.kind ?? null;
-    if (kind !== playingKind) {
-      playingKind = kind;
-      characterImage.src = kind ? animations[kind] : petImage;
-      characterImage.alt = kind ? `${kind} 提醒动作` : "蓝色闹钟桌宠";
+    const asset = kind ? animations[kind] : idleAction ?? petImage;
+    if (asset !== displayedAsset) {
+      displayedAsset = asset;
+      characterImage.src = asset;
+      characterImage.alt = kind ? `${kind} 提醒动作` : idleAction ? "蓝色闹钟桌宠休闲动作" : "蓝色闹钟桌宠";
     }
     render();
   }
@@ -177,6 +241,7 @@ export function startPet(root: HTMLElement): void {
 
   function addReminders(reminders: ReminderEvent[]): void {
     if (!reminders.length) return;
+    clearIdleAction();
     pending.push(...reminders);
     if (isPeeking) void revealFromEdge().catch((error) => {
       console.warn("Could not reveal pet for reminder", error);
@@ -261,15 +326,20 @@ export function startPet(root: HTMLElement): void {
     const delta = Math.hypot(event.screenX - pointerStart.x, event.screenY - pointerStart.y);
     if (delta > 5) {
       dragged = true;
+      manualDragging = true;
+      clearIdleAction();
       motionToken += 1;
       isPeeking = false;
       autoMoving = false;
       root.classList.remove("is-walking");
       render();
+      if (edgeDropTimer) clearTimeout(edgeDropTimer);
+      edgeDropTimer = setTimeout(() => { void maybePeekAfterDrag(); }, 700);
       void pet.startDragging();
     }
   });
   character.addEventListener("pointerup", () => {
+    const wasDragged = dragged;
     if (!dragged && Date.now() - lastMenuCloseAt > 250) void revealFromEdge().catch((error) => {
       console.warn("Could not reveal pet for menu", error);
       autoMoving = false;
@@ -277,6 +347,10 @@ export function startPet(root: HTMLElement): void {
     pointerStart = null;
     dragged = false;
     schedulePeek();
+    if (wasDragged) {
+      if (edgeDropTimer) clearTimeout(edgeDropTimer);
+      edgeDropTimer = setTimeout(() => { void maybePeekAfterDrag(); }, 450);
+    }
   });
   character.addEventListener("contextmenu", (event) => {
     event.preventDefault();
@@ -299,6 +373,10 @@ export function startPet(root: HTMLElement): void {
     if (visible.length) void positionBubbleNearPet();
     void positionMenuNearPet(188);
     schedulePeek();
+    if (manualDragging) {
+      if (edgeDropTimer) clearTimeout(edgeDropTimer);
+      edgeDropTimer = setTimeout(() => { void maybePeekAfterDrag(); }, 450);
+    }
   });
   void (async () => {
     const saved = settings.petPosition;
@@ -313,6 +391,16 @@ export function startPet(root: HTMLElement): void {
 
   render();
   schedulePeek();
+  setTimeout(() => {
+    void (async () => {
+      for (const asset of [...Object.values(animations), ...idleAnimations]) {
+        const image = new Image();
+        image.src = asset;
+        preloadImages.push(image);
+        try { await image.decode(); } catch { /* A failed preload can be retried by the visible image. */ }
+      }
+    })();
+  }, 1_000);
   void initializeAutostartOnce();
   tick();
   setInterval(tick, 5_000);

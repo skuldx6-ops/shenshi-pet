@@ -29,3 +29,17 @@ test("material-only eye and drink keep every original frame and timing", () => {
     assert.deepEqual(refined, source, `${name} must retain its original dimensions, loop count, and frame durations`);
   }
 });
+
+test("runtime reminder animations retain the source rhythm at desktop size", () => {
+  for (const name of ["eye", "drink", "lunch", "daka", "custom"]) {
+    const sourcePath = ["eye", "drink"].includes(name)
+      ? `../src/assets/animations/material/${name}.webp`
+      : `../src/assets/animations/${name}.webp`;
+    const source = animationMetadata(sourcePath);
+    const runtime = animationMetadata(`../src/assets/animations/runtime/${name}.webp`);
+    assert.equal(runtime.width, 384);
+    assert.equal(runtime.height, 384);
+    assert.equal(runtime.loop, source.loop);
+    assert.deepEqual(runtime.durations, source.durations, `${name} must preserve every frame delay`);
+  }
+});
