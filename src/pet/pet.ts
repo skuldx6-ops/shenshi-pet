@@ -32,6 +32,8 @@ const animations: Record<ReminderKind, string> = {
   custom: customAnimation,
 };
 const idleAnimations = [sleepAnimation, sunglassesAnimation, musicAnimation];
+// Keep decoded images alive after startup so the first reminder can reuse them.
+const preloadImages: HTMLImageElement[] = [];
 
 export function startPet(root: HTMLElement): void {
   const pet = getCurrentWindow();
@@ -56,7 +58,6 @@ export function startPet(root: HTMLElement): void {
   let actionEndTimer: ReturnType<typeof setTimeout> | null = null;
   let edgeDropTimer: ReturnType<typeof setTimeout> | null = null;
   let manualDragging = false;
-  const preloadImages: HTMLImageElement[] = [];
 
   root.innerHTML = `
     <main class="pet-stage">
