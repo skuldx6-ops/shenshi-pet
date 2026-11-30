@@ -39,7 +39,7 @@ for name in ("eye", "drink", "lunch", "daka", "custom"):
     )
 
 
-def motion(name: str, count: int, duration: int) -> None:
+def prepared_idle(name: str) -> Image.Image:
     source = Image.open(IDLE / "sources" / f"{name}.png").convert("RGBA")
     alpha = source.getchannel("A")
     # Remove barely visible matte left around the original white background.
@@ -50,16 +50,26 @@ def motion(name: str, count: int, duration: int) -> None:
     source = source.crop(bounds)
     if name == "music":
         source = ImageEnhance.Color(source).enhance(1.08)
-    source.thumbnail((342, 342), Image.Resampling.LANCZOS)
+    # Hat and sunglasses artwork is drawn closer to camera than the default
+    # character. A 312px silhouette matches the base pet in its 148px window.
+    side = 342 if name == "music" else 312
+    source.thumbnail((side, side), Image.Resampling.LANCZOS)
+    return source
+
+
+def still(name: str) -> None:
+    source = prepared_idle(name)
+    canvas = Image.new("RGBA", (384, 384))
+    canvas.alpha_composite(source, ((384 - source.width) // 2, (384 - source.height) // 2))
+    canvas.save(IDLE / f"{name}.webp", quality=84, method=5)
+
+
+def motion(name: str, count: int, duration: int) -> None:
+    source = prepared_idle(name)
     frames = []
     for index in range(count):
         phase = 2 * pi * index / count
-        if name == "sleep":
-            angle, dy, scale = 1.2 * sin(phase), 2 * sin(phase), 1 + .008 * sin(phase)
-        elif name == "sunglasses":
-            angle, dy, scale = 2 * sin(phase), 2 * sin(phase), 1
-        else:
-            angle, dy, scale = 2.5 * sin(phase), 5 * sin(phase), 1 + .012 * sin(phase)
+        angle, dy, scale = 2.5 * sin(phase), 5 * sin(phase), 1 + .012 * sin(phase)
         moving = source.resize((round(source.width * scale), round(source.height * scale)), Image.Resampling.LANCZOS)
         moving = moving.rotate(angle, Image.Resampling.BICUBIC, expand=True)
         canvas = Image.new("RGBA", (384, 384))
@@ -71,6 +81,6 @@ def motion(name: str, count: int, duration: int) -> None:
     )
 
 
-motion("sleep", 20, 140)
-motion("sunglasses", 16, 110)
+still("sleep")
+still("sunglasses")
 motion("music", 20, 100)

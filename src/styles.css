@@ -44,8 +44,8 @@ button { cursor: pointer; }
 .is-reminding .pet-character img { animation: none; }
 .is-idle-action .pet-character img { animation: none; }
 .is-walking .pet-character img { animation: pet-step .32s ease-in-out infinite; }
-.is-peeking[data-peek-side="left"] .pet-character img { animation: none; transform: rotate(-15deg); }
-.is-peeking[data-peek-side="right"] .pet-character img { animation: none; transform: rotate(15deg); }
+.is-peeking[data-peek-side="left"] .pet-character img { animation: none; transform: rotate(15deg); }
+.is-peeking[data-peek-side="right"] .pet-character img { animation: none; transform: rotate(-15deg); }
 .is-peeking.is-walking .pet-character img { animation: pet-step .32s ease-in-out infinite; transform: none; }
 @keyframes pet-step {
   0%, 100% { transform: rotate(-2deg) scaleY(1); }
