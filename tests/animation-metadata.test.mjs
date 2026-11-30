@@ -44,11 +44,14 @@ test("runtime reminder animations retain the source rhythm at desktop size", () 
   }
 });
 
-test("sleep and sunglasses are single-frame states at pet-window size", () => {
-  for (const name of ["sleep", "sunglasses"]) {
-    const image = animationMetadata(`../src/assets/idle/${name}.webp`);
-    assert.equal(image.width, 384);
-    assert.equal(image.height, 384);
-    assert.equal(image.durations.length, 0, `${name} should not wobble or sway`);
-  }
+test("sleep stays still while sunglasses has a long worn phase", () => {
+  const sleep = animationMetadata("../src/assets/idle/sleep.webp");
+  const sunglasses = animationMetadata("../src/assets/idle/sunglasses.webp");
+  assert.equal(sleep.width, 384);
+  assert.equal(sleep.height, 384);
+  assert.equal(sleep.durations.length, 0);
+  assert.equal(sunglasses.width, 384);
+  assert.equal(sunglasses.height, 384);
+  assert.equal(sunglasses.loop, 1);
+  assert.ok(sunglasses.durations.some((duration) => duration >= 14_000));
 });

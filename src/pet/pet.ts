@@ -23,7 +23,6 @@ const AUTOSTART_ONCE_KEY = "shenshi-pet-autostart-initialized-v1";
 const EDGE_IDLE_MS = 15 * 60_000;
 const ACTION_IDLE_MS = 5 * 60_000;
 const ACTION_REPEAT_MS = 2 * 60_000;
-const ACTION_LENGTH_MS = 7_000;
 const animations: Record<ReminderKind, string> = {
   eye: eyeAnimation,
   drink: drinkAnimation,
@@ -31,7 +30,11 @@ const animations: Record<ReminderKind, string> = {
   checkin: checkinAnimation,
   custom: customAnimation,
 };
-const idleAnimations = [sleepAnimation, sunglassesAnimation, musicAnimation];
+const idleActions = [
+  { image: sleepAnimation, durationMs: 20_000 },
+  { image: sunglassesAnimation, durationMs: 16_000 },
+  { image: musicAnimation, durationMs: 7_000 },
+];
 // Keep decoded images alive after startup so the first reminder can reuse them.
 const preloadImages: HTMLImageElement[] = [];
 
@@ -91,16 +94,16 @@ export function startPet(root: HTMLElement): void {
 
   function showIdleAction(): void {
     if (visible.length || isPeeking || manualDragging) return;
-    let index = Math.floor(Math.random() * idleAnimations.length);
-    if (index === lastIdleAction) index = (index + 1) % idleAnimations.length;
+    let index = Math.floor(Math.random() * idleActions.length);
+    if (index === lastIdleAction) index = (index + 1) % idleActions.length;
     lastIdleAction = index;
-    idleAction = idleAnimations[index];
+    idleAction = idleActions[index].image;
     updateCharacter();
     actionEndTimer = setTimeout(() => {
       idleAction = null;
       updateCharacter();
       actionTimer = setTimeout(showIdleAction, ACTION_REPEAT_MS);
-    }, ACTION_LENGTH_MS);
+    }, idleActions[index].durationMs);
   }
 
   function schedulePeek(): void {
@@ -394,7 +397,7 @@ export function startPet(root: HTMLElement): void {
   schedulePeek();
   setTimeout(() => {
     void (async () => {
-      for (const asset of [...Object.values(animations), ...idleAnimations]) {
+      for (const asset of [...Object.values(animations), ...idleActions.map(({ image }) => image)]) {
         const image = new Image();
         image.src = asset;
         preloadImages.push(image);
