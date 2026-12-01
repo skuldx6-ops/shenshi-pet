@@ -172,6 +172,7 @@ body[data-window$="-settings"] { background: #f3f7fc; overflow: auto; }
 .setting-row small, .custom-item small { display: block; margin-top: 4px; color: #8b9bb0; font-size: 11px; }
 .setting-controls { display: flex; align-items: center; gap: 7px; font-size: 11px; white-space: nowrap; }
 .minutes { width: 48px; padding: 6px; border: 1px solid #d9e5f3; border-radius: 7px; color: #2f5d98; text-align: center; }
+.meal-time { width: 106px; padding: 6px; border: 1px solid #d9e5f3; border-radius: 7px; color: #2f5d98; background: #fff; }
 .switch { display: inline-flex; flex: 0 0 auto; position: relative; cursor: pointer; }
 .switch input { position: absolute; opacity: 0; width: 0; height: 0; }
 .switch span { width: 34px; height: 20px; border-radius: 20px; background: #cbd7e6; transition: background .2s; }

@@ -397,8 +397,7 @@ export function startPet(root: HTMLElement): void {
   schedulePeek();
   setTimeout(() => {
     void (async () => {
-      // A one-shot sunglasses animation must start when it becomes visible.
-      for (const asset of [...Object.values(animations), sleepAnimation, musicAnimation]) {
+      for (const asset of [...Object.values(animations), ...idleActions.map(({ image }) => image)]) {
         const image = new Image();
         image.src = asset;
         preloadImages.push(image);

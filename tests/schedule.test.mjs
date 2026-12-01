@@ -1,20 +1,40 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { collectDue, defaultSettings, nextCustomReminderAt, updateFocus } from "../src/reminders/schedule.ts";
+import { collectDue, defaultSettings, loadSettings, nextCustomReminderAt, updateFocus } from "../src/reminders/schedule.ts";
 
 function at(year, month, date, hour, minute) {
   return new Date(year, month - 1, date, hour, minute);
 }
 
-test("lunch appears at 11:30 once per local day, without food suggestions", () => {
+test("lunch defaults to 11:00, appears once daily, and accepts a custom time", () => {
   const settings = defaultSettings(at(2026, 11, 20, 8, 0));
-  const first = collectDue(settings, at(2026, 11, 20, 11, 30));
+  assert.equal(settings.lunchTime, "11:00");
+  const first = collectDue(settings, at(2026, 11, 20, 11, 0));
   assert.deepEqual(first.due.map((event) => event.kind), ["lunch"]);
   assert.equal(first.due[0].title, "午饭时间到啦");
-  const second = collectDue(first.settings, at(2026, 11, 20, 11, 31));
+  const second = collectDue(first.settings, at(2026, 11, 20, 11, 1));
   assert.equal(second.due.length, 0);
-  const tomorrow = collectDue(second.settings, at(2026, 11, 21, 11, 30));
+  const tomorrow = collectDue(second.settings, at(2026, 11, 21, 11, 0));
   assert.equal(tomorrow.due.filter((event) => event.kind === "lunch").length, 1);
+  const custom = defaultSettings(at(2026, 11, 22, 8, 0));
+  custom.lunchTime = "12:15";
+  assert.equal(collectDue(custom, at(2026, 11, 22, 12, 14)).due.length, 0);
+  assert.equal(collectDue(custom, at(2026, 11, 22, 12, 15)).due[0].kind, "lunch");
+  assert.equal(collectDue(custom, at(2026, 11, 22, 12, 46)).due.length, 0);
+});
+
+test("existing settings gain the new lunch time without losing other choices", () => {
+  const previousStorage = globalThis.localStorage;
+  const saved = { ...defaultSettings(at(2026, 11, 20, 8, 0)), drinkMinutes: 45 };
+  delete saved.lunchTime;
+  globalThis.localStorage = { getItem: () => JSON.stringify(saved) };
+  try {
+    const migrated = loadSettings(at(2026, 11, 20, 8, 0));
+    assert.equal(migrated.lunchTime, "11:00");
+    assert.equal(migrated.drinkMinutes, 45);
+  } finally {
+    globalThis.localStorage = previousStorage;
+  }
 });
 
 test("check-in keeps the original headline at both daily times", () => {

@@ -67,8 +67,8 @@ export function startSettings(root: HTMLElement): void {
             <div class="setting-controls"><input class="minutes" type="number" min="1" max="240" data-setting="drinkMinutes" value="${settings.drinkMinutes}" /><span>分钟</span><label class="switch"><input type="checkbox" data-setting="drinkEnabled" ${settings.drinkEnabled ? "checked" : ""} /><span></span></label></div>
           </div>
           <div class="setting-row">
-            <div><strong>午饭提醒</strong><small>每天 11:30 固定弹出，无随机选餐</small></div>
-            <label class="switch"><input type="checkbox" data-setting="lunchEnabled" ${settings.lunchEnabled ? "checked" : ""} /><span></span></label>
+            <div><strong>午饭提醒</strong><small>每天 ${settings.lunchTime} 弹出，30 分钟后自动关闭</small></div>
+            <div class="setting-controls"><input class="meal-time" type="time" data-setting="lunchTime" aria-label="午饭提醒时间" value="${settings.lunchTime}" /><label class="switch"><input type="checkbox" data-setting="lunchEnabled" ${settings.lunchEnabled ? "checked" : ""} /><span></span></label></div>
           </div>
           <div class="setting-row">
             <div><strong>打卡提醒</strong><small>每天 09:00 和 18:00</small></div>
@@ -188,6 +188,12 @@ export function startSettings(root: HTMLElement): void {
         settings.nextDrinkAt = Date.now() + minutes * 60_000;
       }
       input.value = String(minutes);
+    } else if (key === "lunchTime") {
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(input.value)) { input.value = settings.lunchTime; return; }
+      settings.lunchTime = input.value;
+      persist();
+      render();
+      return;
     } else if (key === "eyeEnabled" || key === "drinkEnabled" || key === "lunchEnabled" || key === "checkinEnabled") {
       settings[key] = input.checked;
     }

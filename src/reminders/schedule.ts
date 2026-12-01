@@ -31,6 +31,7 @@ export interface AppSettings {
   drinkEnabled: boolean;
   drinkMinutes: number;
   lunchEnabled: boolean;
+  lunchTime: string;
   checkinEnabled: boolean;
   customReminders: CustomReminder[];
   nextEyeAt: number;
@@ -51,6 +52,7 @@ export function defaultSettings(now = new Date()): AppSettings {
     drinkEnabled: true,
     drinkMinutes: 60,
     lunchEnabled: true,
+    lunchTime: "11:00",
     checkinEnabled: true,
     customReminders: [],
     nextEyeAt: now.getTime() + 40 * 60_000,
@@ -67,6 +69,8 @@ export function loadSettings(now = new Date()): AppSettings {
     return {
       ...base,
       ...saved,
+      lunchTime: typeof saved.lunchTime === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(saved.lunchTime)
+        ? saved.lunchTime : base.lunchTime,
       customReminders: Array.isArray(saved.customReminders) ? saved.customReminders : [],
       fired: saved.fired && typeof saved.fired === "object" ? saved.fired : {},
     };
@@ -185,7 +189,8 @@ export function collectDue(settings: AppSettings, now = new Date()): {
       next.nextDrinkAt = current + Math.max(next.drinkMinutes, 1) * 60_000;
     }
     if (next.lunchEnabled) {
-      fixedDaily(now, 11, 30, "lunch", "lunch", "午饭时间到啦", "需求可以再改，干饭不能迟到。", next.fired, due, 60 * 60_000);
+      const [hour, minute] = next.lunchTime.split(":").map(Number);
+      fixedDaily(now, hour, minute, "lunch", "lunch", "午饭时间到啦", "需求可以再改，干饭不能迟到。", next.fired, due, 30 * 60_000);
     }
     if (next.checkinEnabled) {
       fixedDaily(now, 9, 0, "checkin-am", "checkin", "叮～打卡", "打卡，是对贫穷最起码的尊重。", next.fired, due);
