@@ -23,6 +23,15 @@ function escapeHTML(value: string): string {
   })[char] ?? char);
 }
 
+const icons = {
+  copy: '<rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  edit: '<path d="M12 19h8"/><path d="m16 5 3 3L9 18l-4 1 1-4L16 5Z"/><path d="m14 7 3 3"/>',
+} as const;
+
+function iconButton(action: "copy" | "edit", label: string, field = ""): string {
+  return `<button class="memo-icon-button" data-action="${action}" ${field ? `data-field="${field}"` : ""} type="button" aria-label="${escapeHTML(label)}" title="${escapeHTML(label)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[action]}</svg></button>`;
+}
+
 export function startMemo(root: HTMLElement): void {
   let book: MemoBook = emptyBook;
   let activeTag = "all";
@@ -31,6 +40,7 @@ export function startMemo(root: HTMLElement): void {
   let addingTag = false;
   let pendingDelete = false;
   let notice = "";
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   let loading = true;
 
   function selected(): MemoEntry | undefined {
@@ -42,9 +52,18 @@ export function startMemo(root: HTMLElement): void {
   }
 
   function setNotice(message: string): void {
+    if (noticeTimer) clearTimeout(noticeTimer);
     notice = message;
     const element = root.querySelector<HTMLElement>(".memo-notice");
-    if (element) element.textContent = message;
+    if (element) {
+      element.textContent = message;
+      element.hidden = !message;
+    }
+    if (message) noticeTimer = setTimeout(() => {
+      notice = "";
+      const current = root.querySelector<HTMLElement>(".memo-notice");
+      if (current) { current.textContent = ""; current.hidden = true; }
+    }, message.includes("失败") ? 6000 : 2500);
   }
 
   function render(): void {
@@ -53,10 +72,6 @@ export function startMemo(root: HTMLElement): void {
     const activeName = activeTag === "all" ? "全部备忘" : activeTag === "" ? "未分类" : book.tags.find((tag) => tag.id === activeTag)?.name ?? "备忘录";
     root.innerHTML = `
       <main class="memo-page">
-        <header class="memo-header">
-          <div><span class="memo-kicker">SHENSHI PET</span><h1>备忘录</h1><p>项目账号、密码与 Key 保存在这台电脑上。</p></div>
-          <span class="memo-local">仅本机</span>
-        </header>
         <nav class="memo-tabs" aria-label="备忘标签">
           <button class="memo-tab ${activeTag === "all" ? "active" : ""}" data-action="tag" data-tag="all">全部</button>
           ${book.entries.some((entry) => !entry.tagId) ? `<button class="memo-tab ${activeTag === "" ? "active" : ""}" data-action="tag" data-tag="">未分类</button>` : ""}
@@ -64,7 +79,7 @@ export function startMemo(root: HTMLElement): void {
           <button class="memo-tab memo-add-tab" data-action="add-tag">＋ 新标签</button>
         </nav>
         ${addingTag ? `<form id="memo-tag-form" class="memo-tag-form"><input name="name" maxlength="32" required autofocus placeholder="输入标签名称，例如：项目 A" /><button type="submit">添加</button><button type="button" data-action="cancel-tag">取消</button></form>` : ""}
-        <div class="memo-notice" role="status">${escapeHTML(notice)}</div>
+        <div class="memo-notice" role="status" ${notice ? "" : "hidden"}>${escapeHTML(notice)}</div>
         <div class="memo-columns">
           <section class="memo-list-card">
             <div class="memo-card-heading"><div><strong>${escapeHTML(activeName)}</strong><small>${entries.length} 条</small></div><button data-action="new">＋ 新建</button></div>
@@ -87,12 +102,12 @@ export function startMemo(root: HTMLElement): void {
                 <label>备注<textarea name="note" maxlength="8192" rows="3" placeholder="其他常用信息">${escapeHTML(editing === "existing" ? current?.note ?? "" : "")}</textarea></label>
                 <div class="memo-form-actions"><button class="memo-primary" type="submit">保存备忘</button></div>
               </form>` : current ? `
-              <div class="memo-card-heading"><strong>${escapeHTML(current.title)}</strong><button data-action="edit">编辑</button></div>
+              <div class="memo-card-heading"><strong>${escapeHTML(current.title)}</strong>${iconButton("edit", "编辑备忘")}</div>
               <div class="memo-detail-scroll">
-                ${current.account ? `<div class="memo-detail-field"><span>账号</span><div><pre>${escapeHTML(current.account)}</pre><button data-action="copy" data-field="account">复制</button></div></div>` : ""}
-                ${current.secret ? `<div class="memo-detail-field"><span>密码 / Key</span><div><pre>${escapeHTML(current.secret)}</pre><button data-action="copy" data-field="secret">复制</button></div></div>` : ""}
-                ${current.url ? `<div class="memo-detail-field"><span>链接</span><div><pre>${escapeHTML(current.url)}</pre><button data-action="copy" data-field="url">复制</button></div></div>` : ""}
-                ${current.note ? `<div class="memo-detail-field"><span>备注</span><div><pre>${escapeHTML(current.note)}</pre><button data-action="copy" data-field="note">复制</button></div></div>` : ""}
+                ${current.account ? `<div class="memo-detail-field"><span>账号</span><div><pre>${escapeHTML(current.account)}</pre>${iconButton("copy", "复制账号", "account")}</div></div>` : ""}
+                ${current.secret ? `<div class="memo-detail-field"><span>密码 / Key</span><div><pre>${escapeHTML(current.secret)}</pre>${iconButton("copy", "复制密码或 Key", "secret")}</div></div>` : ""}
+                ${current.url ? `<div class="memo-detail-field"><span>链接</span><div><pre>${escapeHTML(current.url)}</pre>${iconButton("copy", "复制链接", "url")}</div></div>` : ""}
+                ${current.note ? `<div class="memo-detail-field"><span>备注</span><div><pre>${escapeHTML(current.note)}</pre>${iconButton("copy", "复制备注", "note")}</div></div>` : ""}
                 ${!current.account && !current.secret && !current.url && !current.note ? '<p class="memo-empty">这条备忘还没有详细内容。</p>' : ""}
               </div>
               <div class="memo-detail-footer">${pendingDelete ? `<span>确定删除这条备忘？</span><button class="memo-danger" data-action="confirm-delete">确认删除</button><button data-action="cancel-delete">取消</button>` : `<button class="memo-danger" data-action="delete">删除这条备忘</button>`}</div>` : `

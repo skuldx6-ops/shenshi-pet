@@ -103,12 +103,7 @@ body[data-window="menu"] { overflow: hidden; }
 
 body[data-window="memo"] { background: #f0f5fc; }
 body[data-window="memo"] #app { overflow: hidden; }
-.memo-page { height: 100%; display: flex; flex-direction: column; gap: 12px; padding: 22px; }
-.memo-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.memo-kicker { color: #6094d0; font-size: 10px; font-weight: 800; letter-spacing: 2px; }
-.memo-header h1 { margin: 3px 0; font-size: 24px; color: #213c63; }
-.memo-header p { margin: 0; font-size: 11px; color: #8396af; }
-.memo-local { padding: 6px 10px; border-radius: 99px; background: #e4efff; color: #5982b3; font-size: 11px; white-space: nowrap; }
+.memo-page { position: relative; height: 100%; display: flex; flex-direction: column; gap: 10px; padding: 18px 20px 20px; }
 .memo-tabs { display: flex; gap: 6px; align-items: center; min-height: 37px; overflow-x: auto; scrollbar-width: none; }
 .memo-tabs::-webkit-scrollbar { display: none; }
 .memo-tab { flex: 0 0 auto; border: 1px solid #d9e7f7; border-radius: 10px; padding: 8px 12px; background: #fff; color: #53749c; font-size: 12px; }
@@ -118,11 +113,11 @@ body[data-window="memo"] #app { overflow: hidden; }
 .memo-tag-form { display: flex; gap: 8px; align-items: center; }
 .memo-tag-form input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid #d6e5f6; border-radius: 9px; }
 .memo-tag-form button, .memo-card-heading button, .memo-detail-field button, .memo-detail-footer button { border: 1px solid #d8e7f8; border-radius: 9px; padding: 7px 11px; color: #3474bc; background: #f7fbff; font-size: 11px; }
-.memo-notice { min-height: 15px; color: #6d8aac; font-size: 11px; }
+.memo-notice { position: absolute; z-index: 3; bottom: 16px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 40px); padding: 8px 13px; border-radius: 9px; background: #29466e; color: #fff; box-shadow: 0 5px 18px #29466e36; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .memo-columns { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(210px, 260px) minmax(0, 1fr); gap: 12px; }
 .memo-list-card, .memo-detail-card { min-height: 0; display: flex; flex-direction: column; background: #fff; border: 1px solid #e1ebf7; border-radius: 17px; box-shadow: 0 8px 24px rgba(75, 112, 166, .055); }
 .memo-card-heading { flex: 0 0 auto; min-height: 58px; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid #edf2f9; }
-.memo-card-heading strong { color: #29466e; font-size: 14px; }
+.memo-card-heading strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #29466e; font-size: 14px; }
 .memo-card-heading small { display: block; margin-top: 3px; color: #90a1b6; font-size: 10px; }
 .memo-list { flex: 1; overflow-y: auto; padding: 8px; }
 .memo-list-item { display: block; width: 100%; padding: 12px; border: 0; border-radius: 11px; background: #fff; text-align: left; }
@@ -139,6 +134,10 @@ body[data-window="memo"] #app { overflow: hidden; }
 .memo-detail-field > span { color: #8a9eb6; font-size: 11px; }
 .memo-detail-field > div { display: flex; align-items: flex-start; gap: 8px; margin-top: 5px; }
 .memo-detail-field pre { flex: 1; min-width: 0; margin: 0; color: #2c4261; font: inherit; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.memo-card-heading .memo-icon-button, .memo-detail-field .memo-icon-button { display: grid; place-items: center; flex: 0 0 30px; width: 30px; height: 30px; padding: 5px; border: 0; border-radius: 8px; background: transparent; color: #8295ae; }
+.memo-icon-button svg { width: 17px; height: 17px; }
+.memo-card-heading .memo-icon-button:hover, .memo-detail-field .memo-icon-button:hover { background: #edf4fd; color: #3978bd; }
+.memo-icon-button:focus-visible { outline: 2px solid #75a9e9; outline-offset: 2px; }
 .memo-detail-footer { min-height: 50px; padding: 10px 16px; display: flex; justify-content: flex-end; align-items: center; gap: 8px; border-top: 1px solid #edf2f9; font-size: 11px; }
 .memo-detail-footer .memo-danger { border-color: #f4dfe2; color: #ba6671; background: #fffafa; }
 .memo-entry-form { flex: 1; min-height: 0; padding-bottom: 14px; overflow-y: auto; }
