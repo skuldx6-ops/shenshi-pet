@@ -74,6 +74,17 @@
         "resizable": true,
         "minWidth": 480,
         "minHeight": 460
+      },
+      {
+        "label": "memo",
+        "title": "备忘录",
+        "width": 760,
+        "height": 560,
+        "center": true,
+        "visible": false,
+        "resizable": true,
+        "minWidth": 620,
+        "minHeight": 440
       }
     ],
     "security": {

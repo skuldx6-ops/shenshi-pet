@@ -13,6 +13,8 @@ dist-ssr
 src-tauri/target
 src-tauri/gen/schemas
 *.local
+memo.json
+memo.json.*
 
 # Editor directories and files
 .vscode/*

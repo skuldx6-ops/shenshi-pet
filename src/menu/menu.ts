@@ -1,5 +1,6 @@
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
+import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { loadSettings, nextCustomReminderAt } from "../reminders/schedule";
 import type { CustomReminder } from "../reminders/schedule";
 import { positionMenuNearPet, showSettingsWindow } from "../shared/windows";
@@ -51,6 +52,9 @@ export function startMenu(root: HTMLElement): void {
         <button data-action="default">默认提醒</button>
         <button data-action="custom" aria-expanded="${expanded}">自定义提醒 <span>›</span></button>
         <button data-action="focus" aria-pressed="${settings.focusMode}">${settings.focusMode ? "退出专注模式" : "专注模式"}</button>
+        <div class="menu-divider" role="separator"></div>
+        <button data-action="memo">备忘录</button>
+        <div class="menu-divider" role="separator"></div>
         <button data-action="hide">隐藏桌宠</button>
       </nav>
       ${expanded ? `<aside class="menu-subpanel" aria-label="自定义提醒列表">
@@ -67,7 +71,7 @@ export function startMenu(root: HTMLElement): void {
   root.addEventListener("pointerover", (event) => {
     const action = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-action]")?.dataset.action;
     if (action === "custom") void expand(true);
-    else if (["default", "focus", "hide"].includes(action ?? "")) void expand(false);
+    else if (["default", "focus", "memo", "hide"].includes(action ?? "")) void expand(false);
   });
   root.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-action]");
@@ -80,6 +84,10 @@ export function startMenu(root: HTMLElement): void {
       if (action === "add") await showSettingsWindow("custom");
       if (action === "edit") await showSettingsWindow("custom", button.dataset.id);
       if (action === "focus") await emit("tray-toggle-focus");
+      if (action === "memo") {
+        const memo = await WebviewWindow.getByLabel("memo");
+        if (memo) { await memo.show(); await memo.setFocus(); }
+      }
       if (action === "hide") await emit("menu-hide-pet");
     })();
   });

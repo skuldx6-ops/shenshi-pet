@@ -4,6 +4,7 @@ import { startPet } from "./pet/pet";
 import { startBubble } from "./reminders/bubble";
 import { startSettings } from "./settings/settings";
 import { startMenu } from "./menu/menu";
+import { startMemo } from "./memo/memo";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("Missing app mount point");
@@ -18,6 +19,9 @@ switch (getCurrentWindow().label) {
     break;
   case "menu":
     startMenu(app);
+    break;
+  case "memo":
+    startMemo(app);
     break;
   case "default-settings":
   case "custom-settings":
