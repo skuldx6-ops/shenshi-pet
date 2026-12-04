@@ -37,14 +37,15 @@ def transparent_frame(frame: np.ndarray) -> Image.Image:
     subject[:, :25] = False
     subject[:, 695:] = False
     mask = Image.fromarray((subject * 255).astype(np.uint8), "L")
-    mask = mask.filter(ImageFilter.MedianFilter(3)).filter(ImageFilter.MaxFilter(5))
+    # Close tiny compression gaps without expanding the outline into the gray backdrop.
+    mask = mask.filter(ImageFilter.MedianFilter(3)).filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.MinFilter(3))
     ImageDraw.floodfill(mask, (0, 0), 128, thresh=0)
     silhouette = np.where(np.asarray(mask) == 128, 0, 255).astype(np.uint8)
 
     # Keep the blue feet and lavender pillow, while softening the floor shadow.
     lower = ((blue > 38) & (difference > 35)) | (dark & (difference > 70))
     silhouette[565:] = np.where(lower[565:], 255, 0).astype(np.uint8)
-    alpha = Image.fromarray(silhouette, "L").filter(ImageFilter.GaussianBlur(0.8))
+    alpha = Image.fromarray(silhouette, "L").filter(ImageFilter.GaussianBlur(0.55))
     alpha_array = np.asarray(alpha, dtype=np.float32).copy()
     alpha_array[565:] *= np.clip((blue[565:] - 25) / 75, 0, 1)
     alpha = Image.fromarray(alpha_array.astype(np.uint8), "L")
@@ -62,7 +63,12 @@ def transparent_frame(frame: np.ndarray) -> Image.Image:
     bottom_fade = np.clip((345 - np.arange(SIZE, dtype=np.float32)) / 7, 0, 1)
     output_alpha *= bottom_fade[:, None]
     aligned.putalpha(Image.fromarray(output_alpha.astype(np.uint8), "L"))
-    return aligned
+    # The MP4 character is a few percent larger than the existing static poses.
+    aligned = aligned.resize((371, 378), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", (SIZE, SIZE))
+    canvas.alpha_composite(aligned, (7, 3))
+    sharp_rgb = canvas.convert("RGB").filter(ImageFilter.UnsharpMask(radius=0.7, percent=90, threshold=3))
+    return Image.merge("RGBA", (*sharp_rgb.split(), canvas.getchannel("A")))
 
 
 def convert(video: Path, output: Path, reverse_output: Path | None = None) -> None:
@@ -76,13 +82,13 @@ def convert(video: Path, output: Path, reverse_output: Path | None = None) -> No
     output.parent.mkdir(parents=True, exist_ok=True)
     frames[0].save(
         output, save_all=True, append_images=frames[1:], duration=duration_ms,
-        loop=0, quality=82, method=5,
+        loop=0, quality=88, method=5,
     )
     if reverse_output:
         reversed_frames = list(reversed(frames))
         reversed_frames[0].save(
             reverse_output, save_all=True, append_images=reversed_frames[1:],
-            duration=duration_ms, loop=0, quality=82, method=5,
+            duration=duration_ms, loop=0, quality=88, method=5,
         )
     print(f"{video.name}: {len(frames)} frames, {duration_ms} ms/frame → {output.name}")
 
