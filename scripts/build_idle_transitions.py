@@ -17,6 +17,7 @@ from PIL import Image, ImageDraw, ImageFilter
 SIZE = 384
 SCALED_SIZE = 446
 SOURCE_CROP = (34, 24, 418, 408)
+ASSETS = Path(__file__).resolve().parents[1] / "src" / "assets"
 
 
 def transparent_frame(frame: np.ndarray) -> Image.Image:
@@ -71,13 +72,61 @@ def transparent_frame(frame: np.ndarray) -> Image.Image:
     return Image.merge("RGBA", (*sharp_rgb.split(), canvas.getchannel("A")))
 
 
-def convert(video: Path, output: Path, reverse_output: Path | None = None) -> None:
+def displayed_standing() -> Image.Image:
+    """Place the rectangular default art as object-fit: contain does in the pet window."""
+    standing = Image.open(ASSETS / "pet-idle.png").convert("RGBA")
+    height = round(SIZE * standing.height / standing.width)
+    canvas = Image.new("RGBA", (SIZE, SIZE))
+    canvas.alpha_composite(standing.resize((SIZE, height), Image.Resampling.LANCZOS), (0, (SIZE - height) // 2))
+    return canvas
+
+
+def blend_alpha(first: Image.Image, second: Image.Image, weight: float) -> Image.Image:
+    """Crossfade transparent images without darkening their antialiased outlines."""
+    a = np.asarray(first, dtype=np.float32) / 255
+    b = np.asarray(second, dtype=np.float32) / 255
+    alpha = a[:, :, 3] * (1 - weight) + b[:, :, 3] * weight
+    rgb = (
+        a[:, :, :3] * a[:, :, 3, None] * (1 - weight)
+        + b[:, :, :3] * b[:, :, 3, None] * weight
+    ) / np.maximum(alpha[:, :, None], 1 / 255)
+    return Image.fromarray(np.clip(np.dstack((rgb, alpha)) * 255, 0, 255).astype(np.uint8), "RGBA")
+
+
+def align_endpoints(
+    frames: list[Image.Image], start: Image.Image, end: Image.Image,
+    start_offset: tuple[int, int], end_offset: tuple[int, int],
+) -> list[Image.Image]:
+    aligned: list[Image.Image] = []
+    last = len(frames) - 1
+    for index, frame in enumerate(frames):
+        progress = index / last
+        x = round(start_offset[0] * (1 - progress) + end_offset[0] * progress)
+        y = round(start_offset[1] * (1 - progress) + end_offset[1] * progress)
+        canvas = Image.new("RGBA", (SIZE, SIZE))
+        canvas.alpha_composite(frame, (x, y))
+        # The video and stills are separate renders. Fade the first and last
+        # four frames into the exact displayed poses to remove the cut.
+        if index < 4:
+            canvas = blend_alpha(start, canvas, index / 4)
+        if last - index < 4:
+            canvas = blend_alpha(canvas, end, 1 - (last - index) / 4)
+        aligned.append(canvas)
+    return aligned
+
+
+def convert(
+    video: Path, output: Path, start: Image.Image, end: Image.Image,
+    start_offset: tuple[int, int], end_offset: tuple[int, int],
+    reverse_output: Path | None = None,
+) -> None:
     reader = imageio.get_reader(str(video), format="ffmpeg")
     source_duration = float(reader.get_meta_data()["duration"])
     frames = [transparent_frame(frame) for index, frame in enumerate(reader) if index % 2 == 0]
     reader.close()
     if not frames:
         raise ValueError(f"No video frames found: {video}")
+    frames = align_endpoints(frames, start, end, start_offset, end_offset)
     duration_ms = round(source_duration * 1000 / len(frames))
     output.parent.mkdir(parents=True, exist_ok=True)
     frames[0].save(
@@ -99,6 +148,12 @@ if __name__ == "__main__":
     parser.add_argument("--glasses", type=Path, default=source_videos / "戴眼镜.mp4")
     parser.add_argument("--sleep", type=Path, default=source_videos / "睡帽.mp4")
     args = parser.parse_args()
-    assets = Path(__file__).resolve().parents[1] / "src" / "assets" / "idle"
-    convert(args.glasses, assets / "sunglasses-on.webp", assets / "sunglasses-off.webp")
-    convert(args.sleep, assets / "sleep-off.webp")
+    assets = ASSETS / "idle"
+    standing = displayed_standing()
+    sunglasses = Image.open(assets / "sunglasses.webp").convert("RGBA")
+    sleep = Image.open(assets / "sleep.webp").convert("RGBA")
+    convert(
+        args.glasses, assets / "sunglasses-on.webp", standing, sunglasses,
+        (2, -8), (3, -1), assets / "sunglasses-off.webp",
+    )
+    convert(args.sleep, assets / "sleep-off.webp", sleep, standing, (4, -4), (2, -8))
