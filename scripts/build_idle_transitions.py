@@ -1,0 +1,98 @@
+"""Convert the supplied gray-background MP4 poses into aligned transparent WebP transitions.
+
+Requires Pillow, NumPy, imageio, and imageio-ffmpeg. Run with:
+  python3 scripts/build_idle_transitions.py
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+import imageio.v2 as imageio
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+
+SIZE = 384
+SCALED_SIZE = 446
+SOURCE_CROP = (34, 24, 418, 408)
+
+
+def transparent_frame(frame: np.ndarray) -> Image.Image:
+    source = np.asarray(frame, dtype=np.float32)
+    height, width = source.shape[:2]
+    left = np.median(source[:, 5:45], axis=1)
+    right = np.median(source[:, width - 45 : width - 5], axis=1)
+    across = np.linspace(0, 1, width, dtype=np.float32)[None, :, None]
+    background = left[:, None, :] * (1 - across) + right[:, None, :] * across
+    difference = np.sqrt(np.sum((source - background) ** 2, axis=2))
+    blue = source[:, :, 2] - source[:, :, 0]
+    dark = source.mean(axis=2) < 115
+
+    subject = ((blue > 14) & (difference > 22)) | (dark & (difference > 45))
+    # Ignore the source watermarks and the studio backdrop beyond the character.
+    subject[:85] = False
+    subject[590:] = False
+    subject[:, :25] = False
+    subject[:, 695:] = False
+    mask = Image.fromarray((subject * 255).astype(np.uint8), "L")
+    mask = mask.filter(ImageFilter.MedianFilter(3)).filter(ImageFilter.MaxFilter(5))
+    ImageDraw.floodfill(mask, (0, 0), 128, thresh=0)
+    silhouette = np.where(np.asarray(mask) == 128, 0, 255).astype(np.uint8)
+
+    # Keep the blue feet and lavender pillow, while softening the floor shadow.
+    lower = ((blue > 38) & (difference > 35)) | (dark & (difference > 70))
+    silhouette[565:] = np.where(lower[565:], 255, 0).astype(np.uint8)
+    alpha = Image.fromarray(silhouette, "L").filter(ImageFilter.GaussianBlur(0.8))
+    alpha_array = np.asarray(alpha, dtype=np.float32).copy()
+    alpha_array[565:] *= np.clip((blue[565:] - 25) / 75, 0, 1)
+    alpha = Image.fromarray(alpha_array.astype(np.uint8), "L")
+
+    # Unmix the gray backdrop from antialiased edge pixels.
+    opacity = np.asarray(alpha, dtype=np.float32) / 255
+    foreground = np.clip(
+        (source - (1 - opacity[..., None]) * background) / np.maximum(opacity, 0.08)[..., None],
+        0,
+        255,
+    ).astype(np.uint8)
+    rgba = Image.fromarray(np.dstack((foreground, np.asarray(alpha))), "RGBA")
+    aligned = rgba.resize((SCALED_SIZE, SCALED_SIZE), Image.Resampling.LANCZOS).crop(SOURCE_CROP)
+    output_alpha = np.asarray(aligned.getchannel("A"), dtype=np.float32).copy()
+    bottom_fade = np.clip((345 - np.arange(SIZE, dtype=np.float32)) / 7, 0, 1)
+    output_alpha *= bottom_fade[:, None]
+    aligned.putalpha(Image.fromarray(output_alpha.astype(np.uint8), "L"))
+    return aligned
+
+
+def convert(video: Path, output: Path, reverse_output: Path | None = None) -> None:
+    reader = imageio.get_reader(str(video), format="ffmpeg")
+    source_duration = float(reader.get_meta_data()["duration"])
+    frames = [transparent_frame(frame) for index, frame in enumerate(reader) if index % 2 == 0]
+    reader.close()
+    if not frames:
+        raise ValueError(f"No video frames found: {video}")
+    duration_ms = round(source_duration * 1000 / len(frames))
+    output.parent.mkdir(parents=True, exist_ok=True)
+    frames[0].save(
+        output, save_all=True, append_images=frames[1:], duration=duration_ms,
+        loop=0, quality=82, method=5,
+    )
+    if reverse_output:
+        reversed_frames = list(reversed(frames))
+        reversed_frames[0].save(
+            reverse_output, save_all=True, append_images=reversed_frames[1:],
+            duration=duration_ms, loop=0, quality=82, method=5,
+        )
+    print(f"{video.name}: {len(frames)} frames, {duration_ms} ms/frame → {output.name}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    source_videos = Path(__file__).resolve().parents[1] / "design" / "character" / "source-video"
+    parser.add_argument("--glasses", type=Path, default=source_videos / "戴眼镜.mp4")
+    parser.add_argument("--sleep", type=Path, default=source_videos / "睡帽.mp4")
+    args = parser.parse_args()
+    assets = Path(__file__).resolve().parents[1] / "src" / "assets" / "idle"
+    convert(args.glasses, assets / "sunglasses-on.webp", assets / "sunglasses-off.webp")
+    convert(args.sleep, assets / "sleep-off.webp")

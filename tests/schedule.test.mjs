@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { collectDue, defaultSettings, loadSettings, nextCustomReminderAt, updateFocus } from "../src/reminders/schedule.ts";
+import { collectDue, defaultSettings, loadSettings, nextCustomReminderAt, removeCustomReminder, updateFocus } from "../src/reminders/schedule.ts";
 
 function at(year, month, date, hour, minute) {
   return new Date(year, month - 1, date, hour, minute);
@@ -104,4 +104,26 @@ test("custom menu shows the next local occurrence, including distant one-time da
   assert.equal(nextCustomReminderAt(once, now)?.getTime(), at(2028, 1, 1, 12, 0).getTime());
   assert.equal(nextCustomReminderAt({ ...daily, advanceMinutes: [0, 5] }, at(2026, 11, 20, 11, 50))?.getTime(), at(2026, 11, 20, 11, 55).getTime());
   assert.equal(nextCustomReminderAt({ ...once, date: "2025-01-01" }, now), null);
+});
+
+test("deleting one custom reminder preserves the rest, including legacy duplicate IDs", () => {
+  const base = { title: "提醒", hour: 18, minute: 0, repeat: "daily", advanceMinutes: [0], enabled: true };
+  const oldReminders = [
+    { ...base, id: "old", title: "第一条" },
+    { ...base, id: "old", title: "第二条" },
+    { ...base, id: "third", title: "第三条" },
+  ];
+  const previousStorage = globalThis.localStorage;
+  let saved = JSON.stringify({ ...defaultSettings(), customReminders: oldReminders });
+  globalThis.localStorage = { getItem: () => saved, setItem: (_key, value) => { saved = value; } };
+  try {
+    const reminders = loadSettings().customReminders;
+    assert.equal(new Set(reminders.map((item) => item.id)).size, 3);
+    assert.deepEqual(loadSettings().customReminders.map((item) => item.id), reminders.map((item) => item.id));
+    const remaining = removeCustomReminder(reminders, reminders[1].id);
+    assert.deepEqual(remaining.map((item) => item.title), ["第一条", "第三条"]);
+    assert.equal(removeCustomReminder(remaining, "missing"), remaining);
+  } finally {
+    globalThis.localStorage = previousStorage;
+  }
 });

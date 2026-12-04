@@ -1,8 +1,8 @@
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { disable as disableAutostart, enable as enableAutostart, isEnabled as isAutostartEnabled } from "@tauri-apps/plugin-autostart";
-import { loadSettings, saveSettings } from "../reminders/schedule";
-import type { CustomReminder, ReminderKind, RepeatRule } from "../reminders/schedule";
+import { loadSettings, removeCustomReminder, saveSettings } from "../reminders/schedule";
+import type { AppSettings, CustomReminder, ReminderKind, RepeatRule } from "../reminders/schedule";
 
 const advances = [
   { value: 0, label: "到点" },
@@ -46,7 +46,8 @@ export function startSettings(root: HTMLElement): void {
     } catch (error) { console.warn("Could not read login startup setting", error); }
   }
 
-  function persist(): void {
+  function persist(changes: Partial<AppSettings>): void {
+    settings = { ...loadSettings(), ...changes };
     saveSettings(settings);
     void emit("settings-changed");
   }
@@ -68,7 +69,7 @@ export function startSettings(root: HTMLElement): void {
           </div>
           <div class="setting-row">
             <div><strong>午饭提醒</strong><small>每天 ${settings.lunchTime} 弹出，30 分钟后自动关闭</small></div>
-            <div class="setting-controls"><input class="meal-time" type="time" data-setting="lunchTime" aria-label="午饭提醒时间" value="${settings.lunchTime}" /><label class="switch"><input type="checkbox" data-setting="lunchEnabled" ${settings.lunchEnabled ? "checked" : ""} /><span></span></label></div>
+            <div class="setting-controls"><input class="meal-time" type="text" inputmode="numeric" maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" data-setting="lunchTime" aria-label="午饭提醒时间，24 小时制" value="${settings.lunchTime}" /><label class="switch"><input type="checkbox" data-setting="lunchEnabled" ${settings.lunchEnabled ? "checked" : ""} /><span></span></label></div>
           </div>
           <div class="setting-row">
             <div><strong>打卡提醒</strong><small>每天 09:00 和 18:00</small></div>
@@ -104,7 +105,7 @@ export function startSettings(root: HTMLElement): void {
             <h3>${editing ? "编辑提醒" : "添加提醒"}</h3>
             <div class="form-grid">
               <label class="field field-wide">提醒内容<input name="title" maxlength="30" required placeholder="例如：开会、吃药、休息" value="${escapeHTML(editing?.title ?? "")}" /></label>
-              <label class="field">时间<input name="time" type="time" required value="${String(editing?.hour ?? 12).padStart(2, "0")}:${String(editing?.minute ?? 0).padStart(2, "0")}" /></label>
+              <label class="field">时间（24 小时制）<input name="time" type="text" inputmode="numeric" maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="18:00" required value="${String(editing?.hour ?? 12).padStart(2, "0")}:${String(editing?.minute ?? 0).padStart(2, "0")}" /></label>
               <label class="field">重复<select name="repeat">
                 ${(["once", "daily", "weekly", "monthly"] as RepeatRule[]).map((rule) =>
                   `<option value="${rule}" ${(editing?.repeat ?? "daily") === rule ? "selected" : ""}>${{ once: "单次", daily: "每天", weekly: "每周", monthly: "每月" }[rule]}</option>`
@@ -148,13 +149,13 @@ export function startSettings(root: HTMLElement): void {
         advanceMinutes: data.getAll("advance").map(Number).sort((a, b) => a - b),
         enabled: editing?.enabled ?? true,
       };
-      if (!reminder.title || !Number.isFinite(hour) || !Number.isFinite(minute)) return;
+      if (!reminder.title || !Number.isInteger(hour) || hour < 0 || hour > 23 || !Number.isInteger(minute) || minute < 0 || minute > 59) return;
       if (reminder.repeat === "weekly" && !reminder.weekdays?.length) return;
       if (!reminder.advanceMinutes.length) reminder.advanceMinutes = [0];
       if (editingId) settings.customReminders = settings.customReminders.map((item) => item.id === editingId ? reminder : item);
       else settings.customReminders.push(reminder);
       editingId = null;
-      persist();
+      persist({ customReminders: settings.customReminders });
       render();
     });
   }
@@ -191,13 +192,15 @@ export function startSettings(root: HTMLElement): void {
     } else if (key === "lunchTime") {
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(input.value)) { input.value = settings.lunchTime; return; }
       settings.lunchTime = input.value;
-      persist();
+      persist({ lunchTime: input.value });
       render();
       return;
     } else if (key === "eyeEnabled" || key === "drinkEnabled" || key === "lunchEnabled" || key === "checkinEnabled") {
       settings[key] = input.checked;
     }
-    persist();
+    if (key === "eyeMinutes") persist({ eyeMinutes: settings.eyeMinutes, nextEyeAt: settings.nextEyeAt });
+    else if (key === "drinkMinutes") persist({ drinkMinutes: settings.drinkMinutes, nextDrinkAt: settings.nextDrinkAt });
+    else if (key === "eyeEnabled" || key === "drinkEnabled" || key === "lunchEnabled" || key === "checkinEnabled") persist({ [key]: settings[key] });
   });
   root.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button");
@@ -211,14 +214,16 @@ export function startSettings(root: HTMLElement): void {
       case "edit": editingId = id ?? null; render(); break;
       case "cancel-edit": editingId = null; render(); break;
       case "toggle":
+        if (!id) break;
         settings.customReminders = settings.customReminders.map((item) =>
           item.id === id ? { ...item, enabled: !item.enabled } : item
         );
-        persist(); render(); break;
+        persist({ customReminders: settings.customReminders }); render(); break;
       case "delete":
-        settings.customReminders = settings.customReminders.filter((item) => item.id !== id);
+        if (!id || !settings.customReminders.some((item) => item.id === id)) break;
+        settings.customReminders = removeCustomReminder(settings.customReminders, id);
         if (editingId === id) editingId = null;
-        persist(); render(); break;
+        persist({ customReminders: settings.customReminders }); render(); break;
     }
   });
   void window.onCloseRequested((event) => {

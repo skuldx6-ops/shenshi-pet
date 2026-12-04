@@ -9,7 +9,10 @@ import lunchAnimation from "../assets/animations/runtime/lunch.webp";
 import checkinAnimation from "../assets/animations/runtime/daka.webp";
 import customAnimation from "../assets/animations/runtime/custom.webp";
 import sleepAnimation from "../assets/idle/sleep.webp";
+import sleepOffAnimation from "../assets/idle/sleep-off.webp";
 import sunglassesAnimation from "../assets/idle/sunglasses.webp";
+import sunglassesOnAnimation from "../assets/idle/sunglasses-on.webp";
+import sunglassesOffAnimation from "../assets/idle/sunglasses-off.webp";
 import musicAnimation from "../assets/idle/music.webp";
 import { collectDue, loadSettings, saveSettings, updateFocus } from "../reminders/schedule";
 import type { ReminderEvent, ReminderKind } from "../reminders/schedule";
@@ -31,8 +34,8 @@ const animations: Record<ReminderKind, string> = {
   custom: customAnimation,
 };
 const idleActions = [
-  { image: sleepAnimation, durationMs: 20_000 },
-  { image: sunglassesAnimation, durationMs: 16_000 },
+  { image: sleepAnimation, durationMs: 20_000, outro: sleepOffAnimation, outroMs: 3_237 },
+  { image: sunglassesAnimation, durationMs: 16_000, intro: sunglassesOnAnimation, introMs: 1_722, outro: sunglassesOffAnimation, outroMs: 1_722 },
   { image: musicAnimation, durationMs: 7_000 },
 ];
 // Keep decoded images alive after startup so the first reminder can reuse them.
@@ -97,13 +100,29 @@ export function startPet(root: HTMLElement): void {
     let index = Math.floor(Math.random() * idleActions.length);
     if (index === lastIdleAction) index = (index + 1) % idleActions.length;
     lastIdleAction = index;
-    idleAction = idleActions[index].image;
-    updateCharacter();
-    actionEndTimer = setTimeout(() => {
+    const action = idleActions[index];
+    const finish = (): void => {
       idleAction = null;
       updateCharacter();
       actionTimer = setTimeout(showIdleAction, ACTION_REPEAT_MS);
-    }, idleActions[index].durationMs);
+    };
+    const playOutro = (): void => {
+      if ("outro" in action && action.outro) {
+        idleAction = action.outro;
+        updateCharacter();
+        actionEndTimer = setTimeout(finish, action.outroMs);
+      } else finish();
+    };
+    const showStatic = (): void => {
+      idleAction = action.image;
+      updateCharacter();
+      actionEndTimer = setTimeout(playOutro, action.durationMs);
+    };
+    if ("intro" in action && action.intro) {
+      idleAction = action.intro;
+      updateCharacter();
+      actionEndTimer = setTimeout(showStatic, action.introMs);
+    } else showStatic();
   }
 
   function schedulePeek(): void {
@@ -186,6 +205,7 @@ export function startPet(root: HTMLElement): void {
       peekSide,
     );
     await pet.setPosition(new PhysicalPosition(x, position.y));
+    settings = loadSettings();
     settings.petPosition = { x, y: position.y };
     saveSettings(settings);
     if (visible.length) await positionBubbleNearPet();
@@ -255,6 +275,7 @@ export function startPet(root: HTMLElement): void {
   }
 
   function tick(): void {
+    settings = loadSettings();
     const before = settings;
     const result = collectDue(settings);
     settings = result.settings;
@@ -267,6 +288,7 @@ export function startPet(root: HTMLElement): void {
   }
 
   function toggleFocus(): void {
+    settings = loadSettings();
     settings = updateFocus(settings, !settings.focusMode);
     saveSettings(settings);
     render();
@@ -372,6 +394,7 @@ export function startPet(root: HTMLElement): void {
   void listen<ReminderKind>("preview-reminder", ({ payload }) => testReminder(payload));
   void pet.onMoved(({ payload }) => {
     if (autoMoving || isPeeking) return;
+    settings = loadSettings();
     settings.petPosition = { x: payload.x, y: payload.y };
     saveSettings(settings);
     if (visible.length) void positionBubbleNearPet();
@@ -397,7 +420,10 @@ export function startPet(root: HTMLElement): void {
   schedulePeek();
   setTimeout(() => {
     void (async () => {
-      for (const asset of [...Object.values(animations), ...idleActions.map(({ image }) => image)]) {
+      for (const asset of [
+        ...Object.values(animations), ...idleActions.map(({ image }) => image),
+        sunglassesOnAnimation, sunglassesOffAnimation, sleepOffAnimation,
+      ]) {
         const image = new Image();
         image.src = asset;
         preloadImages.push(image);

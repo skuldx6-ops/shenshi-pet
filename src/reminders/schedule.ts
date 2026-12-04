@@ -43,6 +43,26 @@ export interface AppSettings {
 export const STORAGE_KEY = "shenshi-pet-settings-v1";
 const catchUpMs = 15 * 60_000;
 
+export function normalizeCustomReminders(reminders: CustomReminder[]): CustomReminder[] {
+  const seen = new Set<string>();
+  return reminders.map((reminder) => {
+    const id = typeof reminder.id === "string" ? reminder.id.trim() : "";
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      return reminder;
+    }
+    const uniqueId = crypto.randomUUID();
+    seen.add(uniqueId);
+    return { ...reminder, id: uniqueId };
+  });
+}
+
+export function removeCustomReminder(reminders: CustomReminder[], id: string): CustomReminder[] {
+  const index = reminders.findIndex((reminder) => reminder.id === id);
+  if (index < 0) return reminders;
+  return [...reminders.slice(0, index), ...reminders.slice(index + 1)];
+}
+
 export function defaultSettings(now = new Date()): AppSettings {
   return {
     version: 1,
@@ -66,12 +86,19 @@ export function loadSettings(now = new Date()): AppSettings {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
     if (saved?.version !== 1) return defaultSettings(now);
     const base = defaultSettings(now);
+    const storedReminders: CustomReminder[] = Array.isArray(saved.customReminders)
+      ? saved.customReminders.filter((item: unknown) => item && typeof item === "object")
+      : [];
+    const customReminders = normalizeCustomReminders(storedReminders);
+    if (customReminders.some((item, index) => item.id !== storedReminders[index]?.id)) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...saved, customReminders }));
+    }
     return {
       ...base,
       ...saved,
       lunchTime: typeof saved.lunchTime === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(saved.lunchTime)
         ? saved.lunchTime : base.lunchTime,
-      customReminders: Array.isArray(saved.customReminders) ? saved.customReminders : [],
+      customReminders,
       fired: saved.fired && typeof saved.fired === "object" ? saved.fired : {},
     };
   } catch {

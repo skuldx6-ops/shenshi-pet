@@ -54,3 +54,19 @@ test("sleep and sunglasses remain single-frame poses", () => {
   assert.equal(sunglasses.height, 384);
   assert.equal(sunglasses.durations.length, 0);
 });
+
+test("idle transitions match the static canvas and preserve their playback length", () => {
+  const glassesOn = animationMetadata("../src/assets/idle/sunglasses-on.webp");
+  const glassesOff = animationMetadata("../src/assets/idle/sunglasses-off.webp");
+  const sleepOff = animationMetadata("../src/assets/idle/sleep-off.webp");
+  for (const animation of [glassesOn, glassesOff, sleepOff]) {
+    assert.equal(animation.width, 384);
+    assert.equal(animation.height, 384);
+    assert.equal(animation.loop, 0);
+  }
+  assert.equal(glassesOn.durations.length, 21);
+  assert.deepEqual(glassesOff.durations, glassesOn.durations);
+  assert.equal(glassesOn.durations.reduce((total, duration) => total + duration, 0), 1722);
+  assert.equal(sleepOff.durations.length, 39);
+  assert.equal(sleepOff.durations.reduce((total, duration) => total + duration, 0), 3237);
+});
