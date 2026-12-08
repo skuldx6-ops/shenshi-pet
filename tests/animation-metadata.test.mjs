@@ -62,7 +62,7 @@ test("idle transitions match the static canvas and preserve their playback lengt
   for (const animation of [glassesOn, glassesOff, sleepOff]) {
     assert.equal(animation.width, 384);
     assert.equal(animation.height, 384);
-    assert.equal(animation.loop, 0);
+    assert.equal(animation.loop, 1, "A transition should hold its last frame rather than loop");
   }
   assert.equal(glassesOn.durations.length, 21);
   assert.deepEqual(glassesOff.durations, glassesOn.durations);

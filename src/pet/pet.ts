@@ -40,6 +40,17 @@ const idleActions = [
 ];
 // Keep decoded images alive after startup so the first reminder can reuse them.
 const preloadImages: HTMLImageElement[] = [];
+const idleTransitionFiles = new Map<string, Blob>();
+
+async function loadIdleTransition(asset: string): Promise<Blob> {
+  const cached = idleTransitionFiles.get(asset);
+  if (cached) return cached;
+  const response = await fetch(asset);
+  if (!response.ok) throw new Error(`Could not load idle transition: ${response.status}`);
+  const file = await response.blob();
+  idleTransitionFiles.set(asset, file);
+  return file;
+}
 
 export function startPet(root: HTMLElement): void {
   const pet = getCurrentWindow();
@@ -50,6 +61,8 @@ export function startPet(root: HTMLElement): void {
   let bubbleSync: Promise<void> = Promise.resolve();
   let displayedAsset = petImage;
   let idleAction: string | null = null;
+  let idleGeneration = 0;
+  let idleTransitionUrl: string | null = null;
   let lastIdleAction = -1;
   let lastMenuCloseAt = 0;
   let pointerStart: { x: number; y: number } | null = null;
@@ -74,7 +87,7 @@ export function startPet(root: HTMLElement): void {
     </main>`;
 
   const character = root.querySelector<HTMLButtonElement>(".pet-character")!;
-  const characterImage = character.querySelector<HTMLImageElement>("img")!;
+  let characterImage = character.querySelector<HTMLImageElement>("img")!;
   const focusBadge = root.querySelector<HTMLElement>(".focus-badge")!;
 
   function render(): void {
@@ -87,12 +100,44 @@ export function startPet(root: HTMLElement): void {
   }
 
   function clearIdleAction(): void {
+    idleGeneration += 1;
     if (actionTimer) clearTimeout(actionTimer);
     if (actionEndTimer) clearTimeout(actionEndTimer);
     actionTimer = null;
     actionEndTimer = null;
     idleAction = null;
     updateCharacter();
+  }
+
+  async function playIdleTransition(asset: string, duration: number, finish: () => void): Promise<void> {
+    const generation = idleGeneration;
+    let url: string | null = null;
+    try {
+      const file = await loadIdleTransition(asset);
+      if (generation !== idleGeneration) return;
+      // A fresh URL gives each one-shot WebP a fresh playback timeline.
+      url = URL.createObjectURL(file);
+      const nextImage = new Image();
+      nextImage.alt = "蓝色闹钟桌宠休闲动作";
+      nextImage.draggable = false;
+      nextImage.src = url;
+      await nextImage.decode();
+      if (generation !== idleGeneration) return;
+      characterImage.replaceWith(nextImage);
+      characterImage = nextImage;
+      idleTransitionUrl = url;
+      url = null;
+      displayedAsset = idleAction = asset;
+      render();
+      actionEndTimer = setTimeout(finish, duration);
+    } catch (error) {
+      if (generation === idleGeneration) {
+        console.warn("Could not play idle transition", error);
+        finish();
+      }
+    } finally {
+      if (url) URL.revokeObjectURL(url);
+    }
   }
 
   function showIdleAction(): void {
@@ -108,9 +153,7 @@ export function startPet(root: HTMLElement): void {
     };
     const playOutro = (): void => {
       if ("outro" in action && action.outro) {
-        idleAction = action.outro;
-        updateCharacter();
-        actionEndTimer = setTimeout(finish, action.outroMs);
+        void playIdleTransition(action.outro, action.outroMs, finish);
       } else finish();
     };
     const showStatic = (): void => {
@@ -119,9 +162,7 @@ export function startPet(root: HTMLElement): void {
       actionEndTimer = setTimeout(playOutro, action.durationMs);
     };
     if ("intro" in action && action.intro) {
-      idleAction = action.intro;
-      updateCharacter();
-      actionEndTimer = setTimeout(showStatic, action.introMs);
+      void playIdleTransition(action.intro, action.introMs, showStatic);
     } else showStatic();
   }
 
@@ -220,6 +261,10 @@ export function startPet(root: HTMLElement): void {
       displayedAsset = asset;
       characterImage.src = asset;
       characterImage.alt = kind ? `${kind} 提醒动作` : idleAction ? "蓝色闹钟桌宠休闲动作" : "蓝色闹钟桌宠";
+      if (idleTransitionUrl) {
+        URL.revokeObjectURL(idleTransitionUrl);
+        idleTransitionUrl = null;
+      }
     }
     render();
   }
@@ -422,13 +467,13 @@ export function startPet(root: HTMLElement): void {
     void (async () => {
       for (const asset of [
         ...Object.values(animations), ...idleActions.map(({ image }) => image),
-        sunglassesOnAnimation, sunglassesOffAnimation, sleepOffAnimation,
       ]) {
         const image = new Image();
         image.src = asset;
         preloadImages.push(image);
         try { await image.decode(); } catch { /* A failed preload can be retried by the visible image. */ }
       }
+      await Promise.allSettled([sunglassesOnAnimation, sunglassesOffAnimation, sleepOffAnimation].map(loadIdleTransition));
     })();
   }, 1_000);
   void initializeAutostartOnce();
